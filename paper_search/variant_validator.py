@@ -469,18 +469,27 @@ def query_ensembl_vep(gene: str, hgvs: str) -> dict:
 # ── ClinVar ───────────────────────────────────────────────────────────────────
 
 def query_clinvar(gene: str, hgvs: str) -> dict:
-    """
-    Search ClinVar for the variant and collect all known names/aliases.
+    """Search ClinVar for a variant and collect all known names/aliases.
+
     Uses NCBI E-utilities: esearch -> esummary.
     """
     result = {"found": False, "clinvar_id": "", "title": "", "aliases": []}
 
-    change = re.sub(r'^[cgpnm]\.', '', hgvs)
-    query  = f"{gene}[gene] AND {change}"
+    # Clean the input HGVS string for query construction
+    hgvs_clean = hgvs.strip()
+
+    # Query with exact HGVS or combined gene search for accuracy
+    if "[Gene Name]" in hgvs_clean or "[HGVS]" in hgvs_clean:
+        query = hgvs_clean
+    else:
+        query = f"{gene}[Gene Name] AND ({hgvs_clean} OR {hgvs_clean}[HGVS])"
 
     params = {
-        "db": "clinvar", "term": query,
-        "retmax": 5, "retmode": "json", "email": NCBI_EMAIL,
+        "db": "clinvar",
+        "term": query,
+        "retmax": 5,
+        "retmode": "json",
+        "email": NCBI_EMAIL,
     }
     if NCBI_API_KEY:
         params["api_key"] = NCBI_API_KEY
@@ -491,18 +500,37 @@ def query_clinvar(gene: str, hgvs: str) -> dict:
         )
         search_resp.raise_for_status()
         ids = search_resp.json().get("esearchresult", {}).get("idlist", [])
+
+        if not ids:
+            # Fallback retry: strip HGVS prefix if initial strict search yielded 0 results
+            simple_change = re.sub(r"^[cgpnm]\.", "", hgvs_clean)
+            if simple_change != hgvs_clean:
+                params["term"] = f"{gene}[Gene Name] AND {simple_change}"
+                search_resp = requests.get(
+                    f"{CLINVAR_API}/esearch.fcgi", params=params, timeout=15
+                )
+                search_resp.raise_for_status()
+                ids = (
+                    search_resp.json()
+                    .get("esearchresult", {})
+                    .get("idlist", [])
+                )
+
         if not ids:
             return result
 
-        clinvar_id           = ids[0]
-        result["found"]      = True
+        clinvar_id = ids[0]
+        result["found"] = True
         result["clinvar_id"] = clinvar_id
 
-        time.sleep(0.34)   # NCBI rate-limit courtesy pause
+        # NCBI rate-limit courtesy pause (0.1s if API key, 0.34s without)
+        time.sleep(0.1 if NCBI_API_KEY else 0.34)
 
         summary_params = {
-            "db": "clinvar", "id": clinvar_id,
-            "retmode": "json", "email": NCBI_EMAIL,
+            "db": "clinvar",
+            "id": clinvar_id,
+            "retmode": "json",
+            "email": NCBI_EMAIL,
         }
         if NCBI_API_KEY:
             summary_params["api_key"] = NCBI_API_KEY
@@ -513,20 +541,49 @@ def query_clinvar(gene: str, hgvs: str) -> dict:
         summary_resp.raise_for_status()
         doc = summary_resp.json().get("result", {}).get(str(clinvar_id), {})
 
-        result["title"] = doc.get("title", "")
+        title = doc.get("title", "").strip()
+        result["title"] = title
 
         aliases = set()
+
+        # 1. Parse top-level alias array if present
+        for alias in doc.get("aliases", []):
+            if alias:
+                aliases.add(alias.strip())
+
+        # 2. Extract protein and cDNA notation fields
+        if doc.get("protein_change"):
+            aliases.add(doc["protein_change"].strip())
+
+        if doc.get("canonical_spdi"):
+            aliases.add(doc["canonical_spdi"].strip())
+
+        # 3. Parse nested variation_set structures
         for var in doc.get("variation_set", []):
+            # Extract main variant name
+            var_name = var.get("variation_name", "")
+            if var_name:
+                aliases.add(var_name.strip())
+
+            # Extract list of variant names/aliases
             for name_entry in var.get("variant_name_list", []):
                 name = name_entry.get("name", "")
                 if name:
-                    aliases.add(name)
-            for f in ("cdna_change", "protein_change"):
-                val = var.get(f, "")
+                    aliases.add(name.strip())
+
+            # Extract cDNA, protein, and genomic change fields
+            for field in (
+                "cdna_change",
+                "protein_change",
+                "canonical_spdi",
+            ):
+                val = var.get(field, "")
                 if val:
-                    aliases.add(val)
-        for alias in doc.get("aliases", []):
-            aliases.add(alias)
+                    aliases.add(val.strip())
+
+        # Remove empty entries and duplicate title if present
+        aliases.discard("")
+        aliases.discard(title)
 
         result["aliases"] = sorted(aliases)
 
@@ -778,14 +835,13 @@ def generate_search_string(
 
     return result
 
-"""
-if __name__ == "__main__":
+# if __name__ == "__main__":
 
-    result = generate_search_string(
-        variant_input="LRRK2 c.6055G>A",
-        use_ollama=True,       # set False if Ollama is not running
-    )
-    print(result.summary())
+#     result = generate_search_string(
+#         variant_input="CFTR c.1001G>A",
+#         use_ollama=True,       # set False if Ollama is not running
+#     )
+#     print(result.summary())
 
     # ── Batch example (uncomment to use) ─────────────────────────────────────
     # variants = [
@@ -797,4 +853,3 @@ if __name__ == "__main__":
     #     r = generate_search_string(v, use_ollama=True)
     #     print(r.search_string)
     #     print()
-"""

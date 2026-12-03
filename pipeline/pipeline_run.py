@@ -72,7 +72,7 @@ def run_for_all_gene_variants(genes_dir:str, output_path:str, passes:str, prompt
                         os.mkdir(hl_docs_path)
                     
                     # Create string with variant aliases
-                    variant_in = gene+" "+variant
+                    variant_in = gene+" "+variant.replace("_", ">")
                     print(variant_in)
                     variant_txt = var_val.generate_search_string(variant_in).search_string
                     if len(variant_txt.split()) <= 1:

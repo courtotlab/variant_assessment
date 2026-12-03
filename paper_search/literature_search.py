@@ -268,7 +268,6 @@ def run_miner(variant_query:str, max_papers:int, min_date:str, max_date:str, dow
 
     print("\n\nPipeline complete. Check the 'genomic_papers' directory for downloads.")
 
-"""
 if __name__ == "__main__":
     VARIANT_TO_SEARCH = "LRRK2 c.6055G>A"
     #VARIANT_TO_SEARCH = "GALC c.956A_G" 
@@ -276,4 +275,3 @@ if __name__ == "__main__":
     MAX_RESULTS = 10
     
     run_miner(VARIANT_TO_SEARCH, MAX_RESULTS, min_date=2024)
-"""
