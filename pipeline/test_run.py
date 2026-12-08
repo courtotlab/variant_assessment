@@ -25,13 +25,6 @@ json_file_path = os.path.join(variant_results_dir, filename+"_indiv_test.json")
 variant_in = gene+" "+variant
 print(variant_in)
 
-"""
-variant_txt = var_val.generate_search_string(variant_in).search_string
-if len(variant_txt.split()) <= 1:
-    variant_txt = variant_txt.input_variant
-print(variant_txt)
-"""
-
 #variant_txt = alias_search.generate_variant_search_assets(gene, variant)["llm_prompt"]
 variant_txt = """
 Extract all clinical, functional, and phenotypic evidence from the provided paper that refers specifically to the target variant below.
